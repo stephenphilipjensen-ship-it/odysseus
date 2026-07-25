@@ -31,10 +31,15 @@ module.exports = async ({ github, context, core }) => {
   // 2. Linked Issue must reference a real issue. Accept a bare #NNN, a closing
   //    keyword + #NNN, or a full issue URL (e.g. .../issues/123) — the strict
   //    keyword-prefixed form previously false-flagged correctly-linked PRs.
-  const linkedSection = section('Linked Issue');
-  const hasIssueRef = /#\d+\b/.test(linkedSection) || /\/issues\/\d+/.test(linkedSection);
-  if (!linkedSection || !hasIssueRef) {
-    problems.push('**Linked Issue** — add a reference like `Fixes #NNN`, a bare `#NNN`, or a link to the issue.');
+  //    Skipped entirely when the repo has Issues disabled: there is nothing to
+  //    link, so requiring it would fail every PR (e.g. on a fork with Issues off).
+  const issuesEnabled = context.payload.repository?.has_issues !== false;
+  if (issuesEnabled) {
+    const linkedSection = section('Linked Issue');
+    const hasIssueRef = /#\d+\b/.test(linkedSection) || /\/issues\/\d+/.test(linkedSection);
+    if (!linkedSection || !hasIssueRef) {
+      problems.push('**Linked Issue** — add a reference like `Fixes #NNN`, a bare `#NNN`, or a link to the issue.');
+    }
   }
 
   // 3. At least one Type of Change box must be checked.

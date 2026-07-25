@@ -168,3 +168,125 @@ def test_render_summary_lists_updates_and_unmanaged():
 def test_parse_ignore_accepts_commas_and_spaces():
     assert agency._parse_ignore(["a/b, c/d", "e/f"]) == {"a/b", "c/d", "e/f"}
     assert agency._parse_ignore([""]) == set()
+
+
+# --------------------------------------------------------------------------- #
+# pre-commit (.pre-commit-config.yaml) support
+# --------------------------------------------------------------------------- #
+
+PRECOMMIT = (
+    "repos:\n"
+    "  - repo: https://github.com/psf/black\n"
+    "    rev: 24.4.2\n"
+    "    hooks:\n"
+    "      - id: black\n"
+    "  - repo: https://github.com/pre-commit/pre-commit-hooks\n"
+    "    rev: v4.6.0\n"
+    "    hooks:\n"
+    "      - id: end-of-file-fixer\n"
+    "  - repo: local\n"
+    "    hooks:\n"
+    "      - id: mypy\n"
+)
+
+
+def test_find_precommit_repos_pairs_rev_with_github_repo():
+    refs = agency.find_precommit_repos(PRECOMMIT, ".pre-commit-config.yaml")
+    assert [r.slug for r in refs] == ["psf/black", "pre-commit/pre-commit-hooks"]
+    assert refs[0].ref == "24.4.2"
+    assert refs[1].ref == "v4.6.0"
+    assert refs[0].lineno == 3  # the `rev:` line, not the `repo:` line
+    assert all(r.kind == "precommit" for r in refs)
+
+
+def test_find_precommit_repos_skips_local_and_non_github():
+    text = (
+        "repos:\n"
+        "  - repo: local\n"
+        "    hooks: []\n"
+        "    rev: 1.0.0\n"  # local repo -> not paired
+        "  - repo: https://gitlab.com/owner/proj\n"
+        "    rev: v2.0.0\n"  # non-github host -> skipped
+    )
+    assert agency.find_precommit_repos(text) == []
+
+
+def test_find_precommit_repos_strips_dot_git_suffix():
+    text = "  - repo: https://github.com/owner/proj.git\n    rev: v1.2.3\n"
+    (ref,) = agency.find_precommit_repos(text)
+    assert ref.slug == "owner/proj"
+    assert ref.repo == "proj"
+
+
+def test_precommit_rewrite_preserves_indent_and_comment():
+    text = "    rev: v4.6.0  # keep me\n"
+    (ref,) = agency.find_precommit_repos(
+        "  - repo: https://github.com/a/b\n" + text
+    )
+    out = ref.rewrite("v4.7.0", "v4.7.0")
+    assert out == "    rev: v4.7.0  # keep me"
+
+
+def test_plan_precommit_updates_bumps_tag_to_latest():
+    refs = agency.find_precommit_repos(PRECOMMIT)
+    resolutions = {
+        "psf/black": agency.Resolution(tag="24.10.0", sha=SHA_NEW),
+        "pre-commit/pre-commit-hooks": agency.Resolution(tag="v5.0.0", sha=SHA_NEW),
+    }
+    updates = agency.plan_precommit_updates(refs, resolutions)
+    bumped = {u.ref.slug: u.new_ref for u in updates}
+    assert bumped == {"psf/black": "24.10.0", "pre-commit/pre-commit-hooks": "v5.0.0"}
+
+
+def test_plan_precommit_updates_skips_when_current_and_downgrade():
+    refs = agency.find_precommit_repos(PRECOMMIT)
+    resolutions = {
+        "psf/black": agency.Resolution(tag="24.4.2", sha=SHA_NEW),  # already latest
+        "pre-commit/pre-commit-hooks": agency.Resolution(tag="v4.0.0", sha=SHA_NEW),  # older
+    }
+    assert agency.plan_precommit_updates(refs, resolutions) == []
+
+
+def test_plan_precommit_updates_leaves_sha_frozen_revs_alone():
+    text = f"  - repo: https://github.com/a/b\n    rev: {SHA_OLD}\n"
+    refs = agency.find_precommit_repos(text)
+    resolutions = {"a/b": agency.Resolution(tag="v9.9.9", sha=SHA_NEW)}
+    assert agency.plan_precommit_updates(refs, resolutions) == []
+
+
+def test_discover_precommit_files(tmp_path):
+    assert agency.discover_precommit_files(tmp_path) == []
+    cfg = tmp_path / ".pre-commit-config.yaml"
+    cfg.write_text(PRECOMMIT, encoding="utf-8")
+    assert agency.discover_precommit_files(tmp_path) == [cfg]
+
+
+def test_apply_updates_rewrites_precommit_file(tmp_path):
+    cfg = tmp_path / ".pre-commit-config.yaml"
+    cfg.write_text(PRECOMMIT, encoding="utf-8")
+    rel = str(cfg.relative_to(tmp_path))
+    refs = agency.find_precommit_repos(cfg.read_text(encoding="utf-8"), rel)
+    result = agency.RunResult()
+    result.updates = agency.plan_precommit_updates(
+        refs, {"psf/black": agency.Resolution(tag="24.10.0", sha=SHA_NEW)}
+    )
+    agency.apply_updates(tmp_path, result)
+    updated = cfg.read_text(encoding="utf-8")
+    assert "rev: 24.10.0" in updated
+    assert "rev: v4.6.0" in updated  # untouched hook stays put
+
+
+def test_render_summary_labels_action_and_precommit_kinds():
+    (action,) = agency.find_action_uses(f"  - uses: actions/checkout@{SHA_OLD}  # v7.0.0")
+    (hook,) = agency.find_precommit_repos(
+        "  - repo: https://github.com/psf/black\n    rev: 24.4.2\n"
+    )
+    result = agency.RunResult()
+    result.updates = agency.plan_updates(
+        [action], {"actions/checkout": agency.Resolution(tag="v8.0.0", sha=SHA_NEW)}
+    ).updates + agency.plan_precommit_updates(
+        [hook], {"psf/black": agency.Resolution(tag="24.10.0", sha=SHA_NEW)}
+    )
+    summary = agency.render_summary(result)
+    assert "action" in summary and "pre-commit" in summary
+    assert "psf/black" in summary and "24.10.0" in summary

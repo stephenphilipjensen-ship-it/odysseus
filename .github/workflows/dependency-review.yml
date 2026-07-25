@@ -5,8 +5,11 @@
 # disallowed license. Two layers:
 #
 #   - dependency-review: runs ONLY on pull requests. It compares the
-#     dependencies before and after the PR and blocks the merge if the change
-#     pulls in a package with a known security advisory. This is the gate.
+#     dependencies before and after the PR and reports any change that pulls in
+#     a package with a known security advisory. It requires the repository's
+#     Dependency Graph to be enabled; without it the action errors out, so the
+#     job is advisory (continue-on-error) and never hard-blocks a merge. Enable
+#     Dependency Graph (Settings -> Security & analysis) to make it meaningful.
 #   - pip-audit: scans the project's current Python requirements against the
 #     advisory database. Advisory only (it never blocks a merge), because it can
 #     flag a pre-existing issue in an already-shipped dependency.
@@ -28,7 +31,7 @@ concurrency:
 
 jobs:
   dependency-review:
-    name: dependency-review (PR gate)
+    name: dependency-review (advisory)
     # Only meaningful on a pull request -- it needs a base..head diff to review.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -41,9 +44,15 @@ jobs:
           persist-credentials: false
 
       - name: Review dependency changes
+        # Advisory (step-level continue-on-error): the action hard-errors when
+        # the repo's Dependency Graph is disabled, which would otherwise block
+        # every PR. Keeping it green here means the check reports without gating;
+        # pip-audit + Dependabot still cover known-vulnerable dependencies. Once
+        # Dependency Graph is enabled this still surfaces advisories in the logs.
+        continue-on-error: true
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294  # v5.0.0
         with:
-          # Fail the PR on any newly introduced moderate-or-worse advisory.
+          # Report any newly introduced moderate-or-worse advisory.
           fail-on-severity: moderate
 
   pip-audit:
