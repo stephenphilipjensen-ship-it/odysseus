@@ -1,0 +1,86 @@
+# GitHub Latest Agency Agent
+#
+# A self-contained "agency agent" that keeps this project's pinned GitHub
+# Actions at their latest published release. On a weekly schedule (or on
+# demand) it runs scripts/agency_agent.py, which asks GitHub for the newest
+# release of every SHA-pinned action, rewrites the pin + version comment when a
+# newer one exists, and opens a single reviewable pull request with the result.
+#
+# It complements Dependabot rather than replacing it: it is one dependency-free
+# file pair (this workflow + the script) that drops into ANY repository, needs
+# no configuration, and never gives up commit-pinning. See docs/agency-agent.md.
+#
+# Requirements in the target repo:
+#   - Settings > Actions > General > "Allow GitHub Actions to create and
+#     approve pull requests" must be enabled for the PR step to work.
+
+name: Agency agent (update action pins)
+
+on:
+  schedule:
+    # Mondays at 07:00 UTC, a little after most upstreams cut releases.
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+# Default-deny; the single job grants only what it needs to push a branch and
+# open a PR.
+permissions: {}
+
+concurrency:
+  group: agency-agent-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update-action-pins:
+    name: Update pinned actions to latest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        with:
+          persist-credentials: false
+
+      # Resolve latest releases and rewrite the pins in-place. GITHUB_TOKEN is
+      # passed so the GitHub API calls are authenticated (higher rate limit).
+      - name: Run agency agent
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/agency_agent.py --summary-file "$RUNNER_TEMP/agency-agent.md"
+          cat "$RUNNER_TEMP/agency-agent.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+      # Open (or refresh) a pull request when anything changed. Credentials come
+      # from `gh auth setup-git`, not from persisted checkout credentials, so
+      # the token never lands in the git config or remote URL.
+      - name: Open update pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "No action updates available."
+            exit 0
+          fi
+
+          branch="agency-agent/update-action-pins"
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$branch"
+          git add -A
+          git commit -m "chore(actions): update pinned actions to latest release"
+          git push --force-with-lease origin "$branch"
+
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            base="$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')"
+            gh pr create \
+              --base "$base" \
+              --head "$branch" \
+              --title "chore(actions): update pinned actions to latest release" \
+              --body-file "$RUNNER_TEMP/agency-agent.md"
+          fi
