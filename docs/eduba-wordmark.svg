@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="238" height="64" viewBox="0 0 238 64" role="img" aria-label="Eduba">
+  <title>Eduba</title>
+  <!-- Clay-tablet mark (Eduba = Sumerian "tablet house") -->
+  <g>
+    <rect x="6" y="10" width="44" height="44" rx="9" fill="#c6613f"/>
+    <rect x="6" y="10" width="44" height="44" rx="9" fill="none" stroke="#e0eded" stroke-opacity="0.14" stroke-width="2"/>
+    <!-- cuneiform-style strokes -->
+    <g stroke="#f5f4f0" stroke-width="2.4" stroke-linecap="round" opacity="0.92">
+      <line x1="16" y1="22" x2="30" y2="22"/>
+      <line x1="16" y1="30" x2="40" y2="30"/>
+      <line x1="16" y1="38" x2="26" y2="38"/>
+      <line x1="34" y1="37" x2="34" y2="43"/>
+      <line x1="31" y1="40" x2="37" y2="40"/>
+    </g>
+  </g>
+  <!-- Wordmark -->
+  <text x="64" y="42" font-family="'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif"
+        font-size="34" font-weight="600" letter-spacing="0.5" fill="#c6613f">Eduba</text>
+</svg>
