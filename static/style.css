@@ -33528,7 +33528,8 @@ body.notes-drag-mode .note-card-pin svg {
   border: none;
 }
 .note-fullscreen-overlay .note-cl-add-row .note-cl-add { margin: 0; }
-.note-fullscreen-overlay .note-cl-add-row .note-form-photo-btn {
+.note-fullscreen-overlay .note-cl-add-row .note-form-photo-btn,
+.note-fullscreen-overlay .note-cl-add-row .note-form-mic-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -33548,9 +33549,14 @@ body.notes-drag-mode .note-card-pin svg {
   line-height: 1;
   opacity: 0.85;
 }
-.note-fullscreen-overlay .note-cl-add-row .note-form-photo-btn svg {
+.note-fullscreen-overlay .note-cl-add-row .note-form-photo-btn svg,
+.note-fullscreen-overlay .note-cl-add-row .note-form-mic-btn svg {
   width: 16px;
   height: 16px;
+}
+/* Recording state must stay visible even in the borderless add-row form. */
+.note-fullscreen-overlay .note-cl-add-row .note-form-mic-btn.recording {
+  color: var(--red);
 }
 
 /* Read-mode overlay shown over the textarea for plain notes. Renders
@@ -33648,6 +33654,7 @@ body.notes-drag-mode .note-card-pin svg {
 }
 .note-fullscreen-overlay .note-color-picker { order: 1; }
 .note-fullscreen-overlay .note-form-photo-btn { order: 2; }
+.note-fullscreen-overlay .note-form-mic-btn { order: 2; }
 .note-fullscreen-overlay .note-form-type-seg {
   order: 3;
   margin-left: auto;  /* shove right */
@@ -34556,7 +34563,8 @@ body.notes-mobile-mode.notes-drag-mode .note-card-pin.active {
   align-items: center;
   justify-content: center;
 }
-.note-form-photo-btn {
+.note-form-photo-btn,
+.note-form-mic-btn {
   flex: 0 0 auto;
   background: transparent;
   border: 1px solid var(--border);
@@ -34574,7 +34582,18 @@ body.notes-mobile-mode.notes-drag-mode .note-card-pin.active {
   opacity: 1;
   transition: opacity 0.15s, border-color 0.15s, background 0.15s;
 }
-.note-form-photo-btn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.note-form-photo-btn:hover,
+.note-form-mic-btn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+/* Active voice recording — red so the live-mic state is unmissable. */
+.note-form-mic-btn.recording {
+  color: var(--red);
+  border-color: var(--red);
+}
+/* Image drag-over target — same ring the quick-add bar shows on focus. */
+.note-form.note-form-dropover {
+  border-color: var(--accent, var(--red));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, var(--red)) 25%, transparent);
+}
 
 /* Quick-add bar (always at top) */
 .notes-quick-add {

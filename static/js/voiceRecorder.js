@@ -263,6 +263,132 @@ export function getIsRecording() {
 }
 
 /**
+ * Current STT provider ("disabled" | "browser" | "local" | "endpoint:<id>").
+ */
+export function getSttProvider() {
+  return _sttProvider;
+}
+
+/**
+ * Self-contained recorder for surfaces outside the chat composer (e.g. the
+ * notes and todo boards). Owns its own MediaRecorder and browser-STT
+ * instance, so a recording started here never collides with the composer's
+ * module-level recording state.
+ *
+ * opts:
+ *   onTranscript(text) — called with the transcription result
+ *   showToast(msg, ms) / showError(msg) — user feedback hooks
+ *   onStop() — always called once recording ends (success, error, or empty),
+ *              so the caller can reset its button UI
+ */
+export function createRecorder({ onTranscript, showToast, showError, onStop } = {}) {
+  let recorder = null;
+  let chunks = [];
+  let recording = false;
+  let recognition = null;
+  let browserTranscript = '';
+
+  const finish = () => {
+    recording = false;
+    if (onStop) onStop();
+  };
+
+  const startBrowser = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+    browserTranscript = '';
+    recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    recognition.lang = '';
+    recognition.onresult = (event) => {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) browserTranscript += event.results[i][0].transcript + ' ';
+      }
+    };
+    recognition.onerror = (e) => console.warn('Browser STT error:', e.error);
+    recognition.start();
+  };
+
+  const stopBrowser = () => {
+    if (recognition) {
+      try { recognition.stop(); } catch (e) { /* ignore */ }
+      recognition = null;
+    }
+    return browserTranscript.trim();
+  };
+
+  const start = () => {
+    if (recording) return;
+    const provider = _sttProvider;
+    if (provider === 'disabled') {
+      if (showError) showError('Speech-to-text is disabled. Enable an STT provider in Settings.');
+      finish();
+      return;
+    }
+    if (!window.isSecureContext) {
+      if (showError) showError('Microphone requires HTTPS. Use a reverse proxy with SSL or access via localhost.');
+      finish();
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (showError) showError('Microphone not supported in this browser.');
+      finish();
+      return;
+    }
+
+    chunks = [];
+    navigator.mediaDevices.getUserMedia({ audio: true })
+      .then(stream => {
+        recorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+        recorder.ondataavailable = event => {
+          if (event.data.size > 0) chunks.push(event.data);
+        };
+        recorder.onstop = async () => {
+          stream.getTracks().forEach(track => track.stop());
+          const audioBlob = new Blob(chunks, { type: 'audio/webm' });
+          if (provider === 'browser') {
+            const transcript = stopBrowser();
+            if (transcript && onTranscript) onTranscript(transcript);
+            else if (showToast) showToast('No speech detected');
+          } else {
+            if (showToast) showToast('Transcribing...', 5000);
+            try {
+              const transcript = await transcribeOnServer(audioBlob);
+              if (transcript && onTranscript) onTranscript(transcript);
+              else if (showToast) showToast('No speech detected');
+            } catch (e) {
+              console.error('STT transcription error:', e);
+              if (showError) showError('Transcription failed: ' + e.message);
+            }
+          }
+          finish();
+        };
+        recorder.start();
+        recording = true;
+        if (provider === 'browser') startBrowser();
+        if (showToast) showToast('Recording...');
+      })
+      .catch(error => {
+        console.error('Microphone access error:', error);
+        if (showError) {
+          if (error.name === 'NotAllowedError') showError('Microphone access denied. Check browser permissions.');
+          else if (error.name === 'NotFoundError') showError('No microphone found.');
+          else showError('Microphone error: ' + error.message);
+        }
+        finish();
+      });
+  };
+
+  const stop = () => {
+    if (recorder && recorder.state === 'recording') recorder.stop();
+    else finish();
+  };
+
+  return { start, stop, isRecording: () => recording };
+}
+
+/**
  * Initialize recording state
  */
 export function init() {
@@ -274,6 +400,8 @@ const voiceRecorderModule = {
   startRecording,
   stopRecording,
   getIsRecording,
+  getSttProvider,
+  createRecorder,
   init,
   refreshSttProvider,
   get _sttProvider() { return _sttProvider; },
