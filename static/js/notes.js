@@ -4,6 +4,7 @@
  */
 
 import uiModule from './ui.js';
+import { createRecorder } from './voiceRecorder.js';
 import { spawnConfetti } from './compare/vote.js';
 import * as Modals from './modalManager.js';
 import { attachColorPicker } from './colorPicker.js';
@@ -2083,6 +2084,9 @@ function _renderQuickAdd(body) {
       </button>
     </div>
     <input type="text" class="notes-quick-input" placeholder="Add a to-do…" />
+    <button class="notes-quick-icon" data-action="mic" title="Voice input">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+    </button>
     <button class="notes-quick-icon" data-action="photo" title="Attach photo">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
     </button>
@@ -2145,6 +2149,13 @@ function _renderQuickAdd(body) {
     expandToForm(currentType);
     // Trigger photo input on the new form
     setTimeout(() => document.querySelector('.note-form-photo-btn')?.click(), 50);
+  });
+  wrap.querySelector('[data-action="mic"]').addEventListener('click', (e) => {
+    e.stopPropagation();
+    expandToForm(currentType);
+    // Start recording on the new form — same expand-then-forward pattern as
+    // the photo action, so both boards get the full form around the result.
+    setTimeout(() => document.querySelector('.note-form-mic-btn')?.click(), 50);
   });
 }
 
@@ -2961,6 +2972,9 @@ function _buildForm(note = null) {
       <button class="note-form-photo-btn" title="Attach photo">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
       </button>
+      <button class="note-form-mic-btn" title="Voice input">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+      </button>
       <input type="file" class="note-form-photo-input" accept="image/*" capture="environment" style="display:none" />
       <div class="note-color-picker">
         ${COLORS.map(c => `<span class="note-color-dot${_dotIsActive(c.value, color) ? ' active' : ''}" data-color="${c.value}" style="background:${_dotBg(c.value, color)}" title="${c.name || 'default'}"></span>`).join('')}
@@ -3491,37 +3505,126 @@ function _buildForm(note = null) {
   if (remindBtn) remindBtn.addEventListener('click', (e) => { e.stopPropagation(); _openReminderMenu(remindBtn, !!dueInput.value); });
   _renderReminderTag();
 
-  // Photo upload
+  // Photo upload — shared by the picker button, clipboard paste, and
+  // drag-and-drop, so an image reaches the note the same way regardless of
+  // how it arrives.
+  const _attachPhotoFile = async (file) => {
+    if (!file || !file.type?.startsWith('image/')) return;
+    const fd = new FormData();
+    fd.append('files', file);
+    try {
+      const res = await fetch(`${API_BASE}/api/upload`, { method: 'POST', body: fd, credentials: 'same-origin' });
+      const data = await res.json();
+      const fileId = data.files?.[0]?.id;
+      if (!fileId) throw new Error('Upload failed');
+      currentImageUrl = `${API_BASE}/api/upload/${fileId}`;
+      // Only ever keep the latest attached photo — drop any existing wrap
+      // before inserting a fresh one. Picking a second photo replaces the
+      // first instead of stacking.
+      form.querySelector('.note-form-image-wrap')?.remove();
+      const wrap = document.createElement('div');
+      wrap.className = 'note-form-image-wrap';
+      wrap.innerHTML = `<img class="note-form-image" draggable="false" /><button class="note-form-image-rm" title="Remove">&times;</button>`;
+      // Insert AFTER the whole header (a flex-row), not after the
+      // title input itself — otherwise the image lands as a sibling
+      // of the title inside the header and flex puts them side-by-side.
+      form.querySelector('.note-form-header').after(wrap);
+      wrap.querySelector('.note-form-image-rm').addEventListener('click', () => { wrap.remove(); currentImageUrl = ''; });
+      wrap.querySelector('img').src = currentImageUrl;
+    } catch (err) { uiModule.showError('Image upload failed'); }
+  };
   const photoBtn = form.querySelector('.note-form-photo-btn');
   const photoInput = form.querySelector('.note-form-photo-input');
   if (photoBtn && photoInput) {
     photoBtn.addEventListener('click', () => photoInput.click());
     photoInput.addEventListener('change', async () => {
       const file = photoInput.files?.[0];
-      if (!file) return;
-      const fd = new FormData();
-      fd.append('files', file);
-      try {
-        const res = await fetch(`${API_BASE}/api/upload`, { method: 'POST', body: fd, credentials: 'same-origin' });
-        const data = await res.json();
-        const fileId = data.files?.[0]?.id;
-        if (!fileId) throw new Error('Upload failed');
-        currentImageUrl = `${API_BASE}/api/upload/${fileId}`;
-        // Only ever keep the latest attached photo — drop any existing wrap
-        // before inserting a fresh one. Picking a second photo replaces the
-        // first instead of stacking.
-        form.querySelector('.note-form-image-wrap')?.remove();
-        const wrap = document.createElement('div');
-        wrap.className = 'note-form-image-wrap';
-        wrap.innerHTML = `<img class="note-form-image" draggable="false" /><button class="note-form-image-rm" title="Remove">&times;</button>`;
-        // Insert AFTER the whole header (a flex-row), not after the
-        // title input itself — otherwise the image lands as a sibling
-        // of the title inside the header and flex puts them side-by-side.
-        form.querySelector('.note-form-header').after(wrap);
-        wrap.querySelector('.note-form-image-rm').addEventListener('click', () => { wrap.remove(); currentImageUrl = ''; });
-        wrap.querySelector('img').src = currentImageUrl;
-      } catch (err) { uiModule.showError('Image upload failed'); }
+      if (file) await _attachPhotoFile(file);
       photoInput.value = '';
+    });
+  }
+  // Paste an image straight into the form. stopPropagation keeps the global
+  // window paste handler (app.js) from ALSO routing it to the chat attach
+  // strip. Draw mode manages its own canvas, so it is left alone.
+  form.addEventListener('paste', (e) => {
+    if (currentType === 'draw') return;
+    const items = e.clipboardData?.items || [];
+    for (const item of items) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        e.preventDefault();
+        e.stopPropagation();
+        _attachPhotoFile(item.getAsFile());
+        return;
+      }
+    }
+  });
+  // Drag-and-drop an image file onto the form.
+  const _dragHasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+  form.addEventListener('dragover', (e) => {
+    if (currentType === 'draw' || !_dragHasFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    form.classList.add('note-form-dropover');
+  });
+  form.addEventListener('dragleave', () => form.classList.remove('note-form-dropover'));
+  form.addEventListener('drop', (e) => {
+    form.classList.remove('note-form-dropover');
+    if (currentType === 'draw') return;
+    const file = Array.from(e.dataTransfer?.files || []).find(f => f.type.startsWith('image/'));
+    if (!file) return;
+    e.preventDefault();
+    e.stopPropagation();
+    _attachPhotoFile(file);
+  });
+
+  // Voice input — record, transcribe via the configured STT provider, and
+  // drop the text where it belongs for the active board: the content
+  // textarea on the note board, a checklist item on the todo board.
+  const micBtn = form.querySelector('.note-form-mic-btn');
+  if (micBtn) {
+    const _insertTranscript = (text) => {
+      if (!text) return;
+      const _fill = (inputEl, joined) => {
+        inputEl.value = joined;
+        inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        inputEl.focus();
+      };
+      if (currentType === 'note') {
+        const ta = form.querySelector('.note-form-content');
+        if (ta) { _fill(ta, ta.value.trim() ? ta.value.replace(/\s+$/, '') + ' ' + text : text); return; }
+      }
+      // Checklist boards (todo / legacy goal): reuse the last row if it is
+      // still empty, otherwise add a fresh row via the checklist's own
+      // add button so wiring (Enter, remove, drag) comes along.
+      const rows = form.querySelectorAll('.note-cl-row .note-cl-text');
+      const last = rows[rows.length - 1];
+      if (last && !(last.value || '').trim()) { _fill(last, text); return; }
+      const addBtn = form.querySelector('.note-cl-add');
+      if (addBtn) {
+        addBtn.click();
+        const grown = form.querySelectorAll('.note-cl-row .note-cl-text');
+        const fresh = grown[grown.length - 1];
+        if (fresh) { _fill(fresh, text); return; }
+      }
+      // No text body on this board (e.g. Draw) — append to the title.
+      const titleEl = form.querySelector('.note-form-title');
+      if (titleEl) _fill(titleEl, titleEl.value.trim() ? titleEl.value.trim() + ' ' + text : text);
+    };
+    const _recorder = createRecorder({
+      onTranscript: _insertTranscript,
+      showToast: (msg, ms) => uiModule.showToast(msg, ms),
+      showError: (msg) => uiModule.showError(msg),
+      onStop: () => {
+        micBtn.classList.remove('recording');
+        micBtn.title = 'Voice input';
+      },
+    });
+    micBtn.addEventListener('click', () => {
+      if (_recorder.isRecording()) { _recorder.stop(); return; }
+      micBtn.classList.add('recording');
+      micBtn.title = 'Stop recording';
+      _recorder.start();
     });
   }
   // Existing image remove
@@ -4881,11 +4984,13 @@ function _openMobileFullscreenEdit(id, fromCard) {
     addBtn.parentNode.insertBefore(addRow, addBtn);
     addRow.appendChild(addBtn);
     addRow.appendChild(photoBtn);
+    const micBtn = form.querySelector('.note-form-mic-btn');
+    if (micBtn) addRow.appendChild(micBtn);
     // Tapping anywhere on the row (the empty gap, the dashed border,
-    // the "+ Add" label) triggers add. The photo button keeps its own
-    // click target so attach-image isn't ambushed.
+    // the "+ Add" label) triggers add. The photo and mic buttons keep
+    // their own click targets so attach-image/record isn't ambushed.
     addRow.addEventListener('click', (e) => {
-      if (e.target.closest('.note-form-photo-btn')) return;
+      if (e.target.closest('.note-form-photo-btn, .note-form-mic-btn')) return;
       if (e.target === addBtn || addBtn.contains(e.target)) return;
       addBtn.click();
     });
