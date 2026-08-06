@@ -38,7 +38,10 @@ python-dateutil
 caldav
 cryptography
 bcrypt
-mcp
+# MCP SDK. mcp 2.0 removed the low-level Server decorator API
+# (Server.list_tools/call_tool) that every server in mcp_servers/ is built
+# on; stay on 1.x until those servers are migrated.
+mcp>=1.9,<2
 pyotp
 qrcode[pil]
 croniter
