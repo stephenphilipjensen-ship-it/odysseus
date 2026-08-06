@@ -523,6 +523,28 @@ class Comparison(TimestampMixin, Base):
     )
 
 
+class Council(TimestampMixin, Base):
+    """Stores council verdicts — N models answer the same prompt in compare
+    mode, then each judges the anonymized answers and votes for the best one.
+
+    The deliberation itself is client-orchestrated over the existing [CMP]
+    sessions (like compare); only the outcome is persisted here. `members` is
+    the pane-ordered list of model display names, `votes[i]` is the member
+    index judge i voted for (null = abstained/unparseable), and `winner` is a
+    member display name or "tie".
+    """
+    __tablename__ = "councils"
+
+    id = Column(String, primary_key=True, index=True)
+    owner = Column(String, nullable=True, index=True)  # username
+    prompt = Column(Text, nullable=False)
+    members = Column(Text, nullable=False)   # JSON: ["model a", "model b", ...]
+    votes = Column(Text, nullable=True)      # JSON: [1, null, 0, ...] per judge
+    winner = Column(String, nullable=True)   # member display name, or "tie"
+    is_blind = Column(Boolean, default=True)
+    voted_at = Column(DateTime, nullable=True)
+
+
 class Signature(TimestampMixin, Base):
     """User-saved visual signatures (image stamps).
 

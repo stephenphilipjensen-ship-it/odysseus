@@ -652,6 +652,8 @@ async function streamToPane(paneIdx, sessionId, message, aiMsgEl, opts) {
     }
     state._paneMetrics[paneIdx] = metrics;
     state._paneElapsed[paneIdx] = _totalMs;
+    // Keep the raw response for the council's judging round (council.js).
+    state._paneResponses[paneIdx] = accumulated;
     if (!opts.skipBadge) {
       if (streamOk) {
         state._finishOrder++;

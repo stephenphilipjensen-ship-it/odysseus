@@ -398,6 +398,7 @@ async function _createAndAppendPane(m) {
   state._selectedModels.push({ model: m.id, endpoint: m.url, endpointId: m.endpointId, name: m.name, endpointName: m.endpointName || '' });
   state._paneSessionIds.push(data.id);
   state._paneMetrics.push(null);
+  state._paneResponses.push('');
   state._abortControllers.push(null);
   _persistSelections();
   if (window._updateCheckBtnState) window._updateCheckBtnState();
@@ -480,6 +481,7 @@ function _removePane(paneIdx) {
   state._selectedModels.splice(paneIdx, 1);
   state._paneSessionIds.splice(paneIdx, 1);
   state._paneMetrics.splice(paneIdx, 1);
+  state._paneResponses.splice(paneIdx, 1);
   state._abortControllers.splice(paneIdx, 1);
   _persistSelections();
   if (window._updateCheckBtnState) window._updateCheckBtnState();
@@ -600,6 +602,9 @@ function _showModelSwapDropdown(paneIdx, titleBtn) {
       } catch (err) {
         console.error('Failed to create session for swapped model:', err);
       }
+      // Swapped model has no answer yet — drop the old pane's response so a
+      // council round can't judge a model on its predecessor's answer.
+      state._paneResponses[paneIdx] = '';
 
       // Update title display
       const titleEl = document.getElementById('cmp-title-' + paneIdx);
@@ -675,6 +680,7 @@ function shufflePanePositions() {
   const newModels = indices.map(i => state._selectedModels[i]);
   const newSessionIds = indices.map(i => state._paneSessionIds[i]);
   const newMetrics = indices.map(i => state._paneMetrics[i]);
+  const newResponses = indices.map(i => state._paneResponses[i] || '');
 
   // Collect pane contents (HTML) before swapping
   const paneContents = [];
@@ -690,6 +696,7 @@ function shufflePanePositions() {
   state._selectedModels = newModels;
   state._paneSessionIds = newSessionIds;
   state._paneMetrics = newMetrics;
+  state._paneResponses = newResponses;
 
   // Spin the shuffle button dice icon
   const shuffleBtn2 = document.getElementById('compare-shuffle-btn');
@@ -768,6 +775,7 @@ function resetCompare() {
   // Reset finish badges, titles, winner/loser state
   state._finishOrder = 0;
   state._paneMetrics = new Array(n).fill(null);
+  state._paneResponses = new Array(n).fill('');
   const panes = document.querySelectorAll('.compare-pane');
   for (let i = 0; i < n; i++) {
     const badge = document.getElementById('cmp-badge-' + i);

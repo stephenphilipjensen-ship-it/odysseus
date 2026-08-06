@@ -15,6 +15,10 @@ const state = {
   _selectedModels: [],             // [{model, endpoint, endpointId, name}, ...]
   _paneSessionIds: [],             // session IDs for each pane
   _paneMetrics: [],                // metrics per pane from last round
+  _paneResponses: [],              // per-pane response text from last round —
+                                   // the council embeds these into each judge's
+                                   // deliberation prompt (council.js)
+  _councilRunning: false,          // a council deliberation round is in flight
   _abortControllers: [],           // per-pane abort controllers
   _sidebarWasHidden: false,
   _compareElements: [],            // elements we added to container (for cleanup)
@@ -45,6 +49,8 @@ export function reset() {
   state._abortControllers = [];
   state._paneSessionIds = [];
   state._paneMetrics = [];
+  state._paneResponses = [];
+  state._councilRunning = false;
   state._compareElements = [];
   state._hasVisibleResults = false;
   state._lastPrompt = '';

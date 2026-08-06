@@ -4,20 +4,24 @@ import state from './state.js';
 import { _modelDisplayNames } from './models.js';
 import { getModelCost } from '../chatRenderer.js';
 import uiModule from '../ui.js';
-import { VOTES_STORAGE_KEY, VOTES_MAX } from './icons.js';
+import { VOTES_STORAGE_KEY, VOTES_MAX, ICON_COUNCIL } from './icons.js';
+import { COUNCIL_MIN } from './councilCore.js';
 import { showScoreboard } from './scoreboard.js';
 
 var escapeHtml = uiModule.esc;
 
 // ── Helpers imported lazily to avoid circular deps ──
-// stopAll and resetCompare live in compare.js; caller must register them.
+// stopAll and resetCompare live in compare.js; runCouncil lives in
+// council.js (which imports this module); caller must register them.
 let _stopAll = null;
 let _resetCompare = null;
+let _runCouncil = null;
 
 /** Register external functions that live in compare.js (avoids circular imports). */
-function registerCompareActions({ stopAll, resetCompare }) {
+function registerCompareActions({ stopAll, resetCompare, runCouncil }) {
   _stopAll = stopAll;
   _resetCompare = resetCompare;
+  _runCouncil = runCouncil || null;
 }
 
 function _slotChar(i) { return state._parallel ? String.fromCharCode(65 + i) : String(i + 1); }
@@ -69,6 +73,21 @@ function buildVoteBar(n) {
   if (noPrompt) { tieBtn.disabled = true; tieBtn.style.opacity = '0.25'; }
   tieBtn.addEventListener('click', () => handleVote(-1));
   bar.appendChild(tieBtn);
+
+  // Ask the Council — the models judge each other's anonymized answers and
+  // vote for the best one. Only meaningful with 3+ panes (judges can't vote
+  // for themselves, so a 2-model council is a forced tie) and never in
+  // search mode, which has no LLM sessions to deliberate over.
+  if (_runCouncil && state._compareMode !== 'search' && n >= COUNCIL_MIN) {
+    const councilBtn = document.createElement('button');
+    councilBtn.id = 'compare-council-btn';
+    councilBtn.className = 'compare-vote-btn compare-council-btn';
+    councilBtn.innerHTML = ICON_COUNCIL + 'Ask the Council';
+    councilBtn.title = 'Each model judges the anonymized answers and votes for the best one';
+    if (noPrompt) { councilBtn.disabled = true; councilBtn.style.opacity = '0.25'; }
+    councilBtn.addEventListener('click', () => _runCouncil());
+    bar.appendChild(councilBtn);
+  }
 
   // Scoreboard button — sits next to Tie. Stays enabled even after a vote (and
   // before a prompt) since viewing the scoreboard is always allowed.
@@ -140,8 +159,11 @@ function _saveVote(winnerIdx) {
   } catch (_) {}
 }
 
-/** Reveal model names in pane headers. Highlights winner if one was picked. */
-function handleVote(winnerIdx) {
+/** Reveal model names in pane headers. Highlights winner if one was picked.
+ *  opts.skipSave: the caller records the vote itself (council verdicts write
+ *  their own richer record via /api/council/record). */
+function handleVote(winnerIdx, opts) {
+  opts = opts || {};
   const displayNames = _modelDisplayNames(state._selectedModels);
 
   // Reveal only — just show names, keep vote buttons active
@@ -164,7 +186,7 @@ function handleVote(winnerIdx) {
   state._voted = true;
 
   // Persist vote
-  _saveVote(winnerIdx);
+  if (!opts.skipSave) _saveVote(winnerIdx);
 
   // Stop any still-streaming panes (user voted early)
   if (state._streaming && _stopAll) _stopAll();

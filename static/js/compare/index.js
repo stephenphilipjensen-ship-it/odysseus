@@ -29,6 +29,7 @@ import {
   registerPaneActions,
 } from './panes.js';
 import { handleVote, buildVoteBar, addFinishBadge, spawnConfetti, _saveVote, registerCompareActions } from './vote.js';
+import { runCouncil, registerCouncilActions } from './council.js';
 import { showScoreboard } from './scoreboard.js';
 
 // ── External dependency imports ──
@@ -264,6 +265,7 @@ async function _buildCompareUI() {
     state._paneSessionIds = [];
   }
   state._paneMetrics = state._selectedModels.map(() => null);
+  state._paneResponses = state._selectedModels.map(() => '');
   state._abortControllers = state._selectedModels.map(() => null);
 
   // 2. Auto-collapse sidebar if many panes
@@ -963,6 +965,7 @@ async function _executeCompare(message) {
     state._finishOrder = 0;
     state._paneElapsed = new Array(n).fill(null);
     state._paneMetrics = new Array(n).fill(null);
+    state._paneResponses = new Array(n).fill('');
     state._abortControllers = new Array(n).fill(null);
 
     if (state._parallel) {
@@ -1513,9 +1516,10 @@ async function showShufflePoolEditor() {
 // ── Register cross-module callbacks ──
 // ────────────────────────────────────────────────────────────────────────────
 
-registerCompareActions({ stopAll, resetCompare });
+registerCompareActions({ stopAll, resetCompare, runCouncil });
 registerStreamActions({ rerollPane, autoPreviewHtml: _autoPreviewHtml });
 registerPaneActions({ setSendBtn: _setSendBtn, deactivate, streamToPane, renderSearchResults: _renderSearchResults, fetchModels });
+registerCouncilActions({ setSendBtn: _setSendBtn, buildVoteBar });
 
 // ────────────────────────────────────────────────────────────────────────────
 // ── Public API ──

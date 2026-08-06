@@ -7691,6 +7691,22 @@ pre { background: var(--code-bg, var(--hl-bg, #282c34)) !important; }
     .compare-vote-tie { opacity: 0.7; }
     .compare-rematch-btn { display: flex; align-items: center; gap: 6px; margin-left: 8px; border-color: color-mix(in srgb, var(--fg) 20%, transparent); opacity: 0.6; }
     .compare-rematch-btn:hover { opacity: 1; }
+    /* ---- Council: models judging each other's answers ---- */
+    .compare-council-btn { border-color: color-mix(in srgb, var(--accent, var(--red)) 45%, var(--border)); }
+    .council-verdict-banner {
+      flex-basis: 100%;
+      display: flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 6px 10px; font-size: 12px; color: var(--fg);
+      border: 1px solid color-mix(in srgb, var(--green, #50fa7b) 40%, var(--border));
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--green, #50fa7b) 8%, transparent);
+      flex-wrap: wrap; text-align: center;
+    }
+    .council-verdict-banner.split {
+      border-color: var(--border);
+      background: color-mix(in srgb, var(--fg) 5%, transparent);
+    }
+    .council-vote-badge { font-style: italic; }
     /* Preview button accent in pane header */
     .pane-preview-btn.active { color: var(--red); }
     /* Full-pane iframe for HTML preview */
