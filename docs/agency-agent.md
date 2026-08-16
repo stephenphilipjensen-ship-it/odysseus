@@ -74,11 +74,18 @@ conflict.
 1. Copy `scripts/agency_agent.py` and `.github/workflows/agency-agent.yml` into
    the target repository.
 2. In **Settings → Actions → General → Workflow permissions**, enable
-   **“Allow GitHub Actions to create and approve pull requests.”** The workflow
-   uses the built-in `GITHUB_TOKEN` (no PAT or secret to manage), but opening a
+   **“Allow GitHub Actions to create and approve pull requests.”** Opening a
    PR requires this toggle.
-3. That's it. The workflow's `GITHUB_TOKEN` already authenticates the API calls
-   (5,000 requests/hour) and pushes the update branch.
+3. Add an **`AGENCY_AGENT_TOKEN`** repository secret: a fine-grained PAT
+   scoped to the repo with **Contents**, **Workflows**, and **Pull requests**
+   set to read/write. GitHub rejects any push that modifies
+   `.github/workflows/` when it is authenticated with the built-in
+   `GITHUB_TOKEN` — and workflow files are exactly what this agent updates.
+   Without the secret the agent still handles non-workflow pins
+   (`.pre-commit-config.yaml`) and fails with a clear message when workflow
+   pins need a bump.
+4. That's it. The token also authenticates the API calls (5,000
+   requests/hour) and pushes the update branch.
 
 ## Running it locally
 
@@ -110,6 +117,9 @@ The workflow follows the same hardening the rest of this repo's CI uses:
 - The one action it uses (`actions/checkout`) is itself **SHA-pinned**.
 - `persist-credentials: false` on checkout; the push and PR are authenticated
   through `gh auth setup-git`, so the token never lands in the git remote URL.
+- The `AGENCY_AGENT_TOKEN` PAT is scoped to a single repository and to the
+  three permissions the job actually exercises (contents, workflows, pull
+  requests) — it is used only in the final push/PR step.
 - No untrusted `${{ … }}` values are interpolated into shell steps.
 
 ## Tests
