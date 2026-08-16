@@ -41,7 +41,10 @@ services/data/
 
 # IDE / Editor
 .aider*
-.claude/
+# Keep Claude Code local state out of the repo, but track the shared
+# project settings (plugin marketplace + enabled plugins).
+.claude/*
+!.claude/settings.json
 .vscode/
 .idea/
 *.swp

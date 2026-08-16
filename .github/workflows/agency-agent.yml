@@ -14,6 +14,12 @@
 # Requirements in the target repo:
 #   - Settings > Actions > General > "Allow GitHub Actions to create and
 #     approve pull requests" must be enabled for the PR step to work.
+#   - An AGENCY_AGENT_TOKEN secret (fine-grained PAT with Contents,
+#     Workflows, and Pull requests set to read/write) so the update branch
+#     can include .github/workflows changes — GitHub refuses pushes that
+#     touch workflow files from the built-in GITHUB_TOKEN. Without the
+#     secret the job still handles non-workflow pins (.pre-commit-config)
+#     and fails with a clear message when workflow pins need a bump.
 
 name: Agency agent (update pinned versions)
 
@@ -57,14 +63,24 @@ jobs:
       # Open (or refresh) a pull request when anything changed. Credentials come
       # from `gh auth setup-git`, not from persisted checkout credentials, so
       # the token never lands in the git config or remote URL.
+      #
+      # AGENCY_AGENT_TOKEN (a fine-grained PAT) is preferred over GITHUB_TOKEN
+      # because pushes that modify .github/workflows are rejected for the
+      # built-in token no matter which `permissions:` the job requests.
       - name: Open update pull request
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.AGENCY_AGENT_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_AGENCY_TOKEN: ${{ secrets.AGENCY_AGENT_TOKEN != '' }}
         run: |
           set -euo pipefail
           if git diff --quiet; then
             echo "No action updates available."
             exit 0
+          fi
+
+          if [ "$HAS_AGENCY_TOKEN" != "true" ] && ! git diff --quiet -- .github/workflows; then
+            echo "::error::Updates touch .github/workflows, which GITHUB_TOKEN cannot push. Add an AGENCY_AGENT_TOKEN secret (fine-grained PAT with Contents, Workflows, and Pull requests read/write) to let the agent open this PR."
+            exit 1
           fi
 
           branch="agency-agent/update-action-pins"
